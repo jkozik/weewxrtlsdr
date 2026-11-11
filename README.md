@@ -49,6 +49,8 @@ This repository creates three containers
 
 There's also a backup script that very nicely backs up the installation and database and sends a tar file to an external NAS.
 
+The database isn't just the RF data from September 2026 onward: the station's history from Cumulus (September 2017 to September 2026) was cleaned up and imported into it. See [Importing the Cumulus history](#importing-the-cumulus-history-2017-2026).
+
 ## Background on how weewx uses the RTL-SDR to decode the Vantage Pro2 RF signal
 
 A Davis Vantage Pro2 has no "data port" on the outdoor unit. The ISS (Integrated
@@ -135,6 +137,101 @@ into the sea-level barometer reading shown on the website.
                                                            │   inHumidity, pressure  │
                                                            └─────────────────────────┘
 ```
+
+## Importing the Cumulus history (2017-2026)
+
+Before this project, the same Vantage Pro2 was logged by Cumulus 1.9.4 on a
+Windows 10 VM, through the Davis Envoy, since September 2017. On 2026-11-10 that
+history was imported into this repo's database, so the graphs, statistics and
+NOAA reports go back to 2017. The database now holds about 462,600 Cumulus
+records (10-minute interval) followed by the RF records (5-minute interval) from
+2026-09-16 12:30 CST onward. Mixing intervals is fine: every weewx record stores
+its own `interval`, and weewx uses it when summing rain or averaging.
+
+The files are in [`cumulus-import/`](cumulus-import/):
+
+| File | What it does |
+|---|---|
+| `clean_cumulus.py` | Reads the Cumulus monthly logs (`MMMyylog.txt`), fixes the problems below, writes cleaned copies plus a per-month `report.csv` and a `daily_rain.csv` |
+| `cumulus.conf` | `weectl import` config for the cleaned logs (°F, inHg, inch, mph, 10-minute interval) |
+| `verify_trial.py` | Checks an imported database: RF records unchanged, daily rain and high/low compared with Cumulus's own `dayfile.txt` |
+
+### What was wrong with the Cumulus logs
+
+Weather history from a station that has run for nine years has some damage, and
+importing the logs as they were would have put that damage into weewx:
+
+- **Two copies of every reading.** From late 2017 almost every 10-minute
+  timestamp appears twice with different values: about 371,000 extra rows. One
+  copy is live; the other repeats a reading Cumulus already logged at an earlier
+  time, and only updates every few hours. Neither the first nor the second row
+  is reliably the good one. The script spots the repeated copy because it
+  matches an earlier row field for field, and keeps the other one.
+- **Rain totals that disagree.** The two copies keep different "rain today"
+  totals (for example 0.28" vs 0.44" on the same morning), but both agree on the
+  station's rain counter. So rain is rebuilt from the counter instead. Details:
+  the 00:00 record still belongs to the previous day; Cumulus resets the counter
+  each January; and rain that fell during a logging gap spanning midnight is
+  dropped, since there's no telling which day it fell on (for example 3-12 July
+  2023, when Cumulus wasn't running). The result matches Cumulus's daily totals
+  exactly on about 3,230 of 3,245 days. On most of the remaining days,
+  weewx.kozik.net (a separate station) agrees with the rebuilt figure, not with
+  Cumulus.
+- **Outdoor transmitter dropouts.** When the ISS's solar panel or battery
+  failed, the console kept repeating its last outdoor reading for hours while its
+  own barometer and indoor sensors carried on. An hour or more of identical
+  temperature, humidity, wind, gust, wind direction and solar readings is
+  blanked, keeping only the first row.
+- **158°F temperatures** (the Davis "no sensor data" value): blanked, along with
+  humidity and everything calculated from them.
+- **Outdoor humidity of 1%**, increasingly common from September 2025: the
+  outdoor temperature/humidity sensor is failing when it gets wet (mostly late
+  night and early morning). Humidity, dew point, heat index and apparent
+  temperature are blanked for those rows.
+- **Dead anemometer** (most of July 2025 to January 2026): wind is blanked on
+  days where every reading has zero gust, rather than recording months of calm.
+- **A block of zero bytes** in `Mar21log.txt` from a crash, about 36 hours with
+  no data.
+
+Two things can't be recovered: one copy of the repeated 1-2 AM hour each
+November (the clock change), and rain during multi-day logging gaps.
+
+### How it was imported
+
+1. Copy `C:\Cumulus\data` from the Windows VM to this host. Run from the VM:
+   `scp -r C:\Cumulus\data jkozik@192.168.100.174:/home/jkozik/cumulus-import/`
+2. Run `clean_cumulus.py`. It never modifies the original logs. `CUTOFF` is the
+   first RF record, so the two sources don't overlap. It is **local time**; this
+   host's clock is UTC.
+3. Back up the database, then do a trial import into a copy, in a throwaway
+   container that only mounts the copy and the cleaned logs:
+   ```
+   docker run --rm --entrypoint /opt/venv/bin/weectl -e TZ=America/Chicago \
+     -v $PWD/trial:/trial -v $PWD/clean:/cumulus:ro \
+     -v ~/projects/weewxrtlsdr/data/bin:/trial/bin:ro \
+     weewxrtlsdr-weewx import --config=/trial/weewx.conf \
+     --import-config=/trial/cumulus.conf --no-prompt
+   ```
+   `trial/weewx.conf` is a copy of the live config with `SQLITE_ROOT = /trial`.
+   The import took about 2 hours for 462,000 records, so run it detached
+   (`docker run -d`) if the session might end.
+4. Check the copy with `verify_trial.py`.
+5. Stop weewx, add the RF records recorded since the trial copy was made, then
+   swap the copy in as `data/archive/weewx.sdb` and start weewx. Delete
+   `public_html/NOAA/NOAA-2026-09.txt` first: weewx only writes a past month's
+   NOAA report when the file is missing, so the partial September report would
+   otherwise stay. The other past months appear on the next report cycle.
+
+Gotchas:
+
+- **weewx 5.1's Cumulus importer calls indoor temperature `curr_in_temp`**
+  (two r's), but its own example config says `cur_in_temp`. With the example's
+  spelling, every record gets a blank indoor temperature, with only a warning.
+- **`TZ=America/Chicago` is required.** Cumulus timestamps are local time, and
+  without it the container reads them as UTC.
+- **Mount `data/bin` for the importer's last step.** Without it, calculating
+  missing values fails with `No module named 'user'` after all the records are
+  in. `weectl database calc-missing` can be rerun on its own.
 
 ## Recreating this from scratch
 
