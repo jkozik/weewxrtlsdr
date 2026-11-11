@@ -20,7 +20,7 @@ ENV GOBIN=/opt/rtldavis/bin
 RUN go install github.com/lheijst/rtldavis@latest
 
 # ---- final: felddy/weewx image + the compiled artifacts above ----
-FROM felddy/weewx:5.1
+FROM felddy/weewx:5.5.6
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends libusb-1.0-0 \
     && rm -rf /var/lib/apt/lists/*

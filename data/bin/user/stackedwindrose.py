@@ -122,7 +122,11 @@ DEFAULT_PETAL_COLORS = ['lightblue', 'blue', 'midnightblue', 'forestgreen',
 class StackedWindRoseImageGenerator(weewx.reportengine.ReportGenerator):
     """Generate a polar wind rose plot image."""
 
-    def __init__(self, config_dict, skin_dict, gen_ts, first_run, stn_info, record=None):
+    # LOCAL CHANGE: WeeWX 5.5 passes a 7th argument, stop_event, to every
+    # report generator. Accept it, but don't pass it to the superclass,
+    # because the WeeWX 5.1 ReportGenerator doesn't take it. This works on both.
+    def __init__(self, config_dict, skin_dict, gen_ts, first_run, stn_info, record=None,
+                 stop_event=None):
         # initialize my superclass
         super(StackedWindRoseImageGenerator, self).__init__(config_dict,
                                                             skin_dict,
@@ -130,6 +134,7 @@ class StackedWindRoseImageGenerator(weewx.reportengine.ReportGenerator):
                                                             first_run,
                                                             stn_info,
                                                             record)
+        self.stop_event = stop_event
         # do we log on success
         self.log_success = weeutil.weeutil.to_bool(search_up(self.skin_dict,
                                                              'log_success',
