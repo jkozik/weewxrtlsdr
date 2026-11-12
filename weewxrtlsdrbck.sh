@@ -23,10 +23,13 @@ echo "=== weewxrtlsdr backup $(/bin/date) ==="
 mkdir -p ${BCKDIR}/project ${BCKDIR}/db
 
 # Project files; databases are snapshotted separately below
+# data/divumwx/webcam-timelapse: DivumWX timelapse videos (rebuild themselves,
+# ~100 MB); data/divumwx/webcam: mount point for the NFS webcam images.
 rsync -a --delete --exclude 'data/archive/' --exclude '*.log' \
+  --exclude 'data/divumwx/webcam-timelapse/' --exclude 'data/divumwx/webcam/' \
   ${PROJ}/ ${BCKDIR}/project/ || { echo "rsync FAILED"; exit 1; }
 
-for DB in weewx.sdb weewxwd.sdb; do
+for DB in weewx.sdb weewxwd.sdb divumwx_extras.sdb; do
   python3 - "${PROJ}/data/archive/${DB}" "${BCKDIR}/db/${DB}" <<'EOF' || { echo "db snapshot of ${DB} FAILED"; exit 1; }
 import sqlite3, sys
 src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)

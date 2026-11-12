@@ -18,6 +18,8 @@ The table below summarizes the Ins/Outs:
 | MQTT | `m5-env3/sensor/indoor_{temperature,humidity,pressure}/state` → inTemp, inHumidity, pressure | `weewx.conf` `[MQTTSubscribeService]`; broker = mosquitto container :1883 |
 | FTP | clientraw.txt, NOAA reports, PNGs → `192.168.100.208:30421` | `weewx.conf` `[[FTP]]` |
 | Web | local preview on :8080 | `docker-compose.yml` nginx |
+| Web (DivumWX) | DivumWX dashboard on :8088 → [new.napervilleweather.net](https://new.napervilleweather.net/) via a Cloudflare reverse proxy | `docker-compose.yml` nginx-divumwx; `weewx.conf` `[[DivumWXReport]]` |
+| Webcam | `fixed2.jpg` from 192.168.100.153 over a read-only NFS mount → DivumWX webcam card and timelapse | host `/etc/fstab`; `docker-compose.yml`; `weewx.conf` `[DivumWXCards]`, `[Timelapse]` |
 
 This is just a piece of an end-to-end solution
 - The M5Stick-ENV3 is setup and programmed separately.  With source code stored in a future repository.
@@ -46,6 +48,7 @@ This repository creates three containers
 - Weewx.  The main weather software plus extentions
 - Nginx.  The Weewx software generate weather graphes.  This nginx container serves them.
 - Mosquito.  A generic MQTT server.  This brings T/H/P indoor weather data to the Weewx application.
+- Nginx-divumwx.  Serves the [DivumWX](https://github.com/Millardiang/weewx-divumwx) dashboard on port 8088. See [The DivumWX dashboard](#the-divumwx-dashboard-newnapervilleweathernet).
 
 There's also a backup script that very nicely backs up the installation and database and sends a tar file to an external NAS.
 
@@ -233,6 +236,107 @@ Gotchas:
   missing values fails with `No module named 'user'` after all the records are
   in. `weectl database calc-missing` can be rerun on its own.
 
+## The DivumWX dashboard (new.napervilleweather.net)
+
+The old napervilleweather.net site runs Ken True's CU-HWS template (the
+Cumulus version of the Weather34 "Home Weather Station" design). Its modern
+successor for weewx is [DivumWX](https://github.com/Millardiang/weewx-divumwx)
+by Ian Millard, who earlier ported Weather34 to weewx. It now runs here alongside the existing
+outputs, with the goal of retiring the old Weather34 site.
+
+| What | Where |
+|---|---|
+| DivumWX version | 2.2.1 (needs WeeWX 5.4 or later; this stack runs 5.5) |
+| Web folder | `data/divumwx/` (generated, git-ignored), served by the `nginx-divumwx` container on **:8088** |
+| Public URL | https://new.napervilleweather.net/ (Cloudflare reverse proxy → this host's :8088) |
+| Its own database | `data/archive/divumwx_extras.sdb` (sunshine, VPD, air quality, pollen, ...). It never changes `weewx.sdb`. |
+| Python packages | `skyfield`, `requests` (and `ffmpeg` for the timelapse), installed in the `Dockerfile` |
+| External data (no keys) | Open-Meteo forecast and air quality, aviationweather.gov METAR (**KORD**), EMSC earthquakes, NOAA space weather |
+| Weather alerts | OpenWeatherMap One Call 3.0 ("One Call by Call" plan, free up to 1,000 calls a day; DivumWX uses 48). The key is `[WeatherAPI][[Alerts]] app_id` in `weewx.conf`. |
+| Webcam | `fixed2.jpg` from 192.168.100.153 (refreshed every 10 minutes), card mode `daylight` |
+| Timelapse | `data/divumwx/webcam-timelapse/`: 5 videos (day, week, month, year, all-time), one frame appended per capture with `ffmpeg`. About 100 MB at steady state, growing about 30 MB a year (all-time video). Excluded from the weekly backup because it rebuilds itself. |
+
+### Why the web folder is outside public_html
+
+Everything in `data/public_html` is FTP'd to napervilleweather.com by the
+weewx FTP report. DivumWX's installer normally puts its site at
+`<StdReport HTML_ROOT>/divumwx`, i.e. inside `public_html`, which would push
+about 17 MB plus constantly changing JSON to the old site's server. So it
+lives in `data/divumwx/` instead, served only by `nginx-divumwx`.
+
+### How it was installed (and how to update it)
+
+DivumWX's installer asks questions interactively and works out its web
+folder from `[StdReport] HTML_ROOT`. To install or update it:
+
+1. Back up `data/weewx.conf` and `data/archive/`, then
+   `docker compose stop weewx`.
+2. **Temporarily** set `[StdReport] HTML_ROOT = divumwx` in `data/weewx.conf`
+   (the installer then uses `/data/divumwx`). Forgetting this on an update
+   sends the updated files into `public_html/divumwx`.
+3. Run the installer in a throwaway container from the same image:
+   ```
+   docker run --rm -it -v $PWD/data:/data -v /path/to/zips:/pkgs:ro \
+     --entrypoint weectl weewxrtlsdr-weewx:latest \
+     extension install /pkgs/<zip> --config /data/weewx.conf
+   ```
+   Answers used here: language `en`; warnings `openweather` + the app_id;
+   ICAO `KORD`; Northern Hemisphere `y`, England `n`, UK `n`; rain sensor
+   `tipping`; optional cards: solar radiation, UV, VPD and ET yes,
+   everything else no. Defaults for the rest. On an update every prompt
+   defaults to the current setting.
+4. Set `[StdReport] HTML_ROOT` back to `public_html`.
+5. `docker compose up -d`.
+
+Gotchas:
+
+- **The 2.2.1 release zip doesn't install fresh.** It accidentally contains
+  `divumwx_update.json`, so the installer treats it as an update package
+  and refuses ("doesn't appear to be installed"). Install the full **2.2.0**
+  zip (`https://github.com/Millardiang/weewx-divumwx/archive/refs/tags/ver.2.2.0.zip`),
+  then the release asset `divumwx-update-2.2.0-to-2.2.1.zip`. Later updates
+  use each release's `divumwx-update-X-to-Y.zip`, with step 2 above.
+- After a fresh install, set `site_root = /data/divumwx` in `[Timelapse]`
+  and `[BoltekLightning]`. Both resolve relative to `[StdReport] HTML_ROOT`,
+  which is `public_html` again once step 4 is done.
+- The webcam and timelapse settings were set by hand after the install:
+  `[DivumWXCards]` `cardWebcam` in `enabled_cards`, `webcam_title`,
+  `webcam_image = webcam/fixed2.jpg`, `webcam_mode = daylight`,
+  `webcam_count = 1`; `[Timelapse]` `source_image = webcam/fixed2.jpg`,
+  `capture_interval = 600` (the camera only changes every 10 minutes),
+  `week_interval = 1800`.
+- The installer changes `[StdWXCalculate]` `ET` from `prefer_hardware` to
+  `software`. That makes no difference here, since the RF decode has no
+  hardware ET.
+- If OpenWeatherMap rejects the key, the error line in the weewx log
+  includes the full request URL, key and all (the log is local only).
+- AuroraWatch (a UK service) is turned on by default for the Northern
+  Hemisphere. It is harmless but of no use in Illinois.
+- `weectl extension uninstall divumwx` doesn't undo its `weewx.conf`
+  sections. To back out, restore the `weewx.conf` backup from step 1 and
+  restart. `weewx.sdb` is never touched.
+
+### The webcam
+
+The webcam images are written on 192.168.100.153 (a scheduled `wget` from
+the cameras) into a folder that host already exports over NFS to
+192.168.100.0/24. This host mounts it read-only:
+
+```
+sudo apt install nfs-common
+sudo mkdir -p /mnt/nwcom
+echo '192.168.100.153:/home/nfs/weather-stations/nwcom/public_html  /mnt/nwcom  nfs  ro,soft,timeo=50,retrans=3,_netdev,nofail  0  0' | sudo tee -a /etc/fstab
+sudo mount /mnt/nwcom
+```
+
+`nofail` keeps a boot from hanging if 192.168.100.153 is down (the webcam
+image is then simply missing), and `soft` makes reads fail quickly instead
+of freezing if it goes away later. `docker-compose.yml` bind-mounts
+`/mnt/nwcom/webcam` read-only into the weewx container (at
+`/data/divumwx/webcam`, for the timelapse) and into `nginx-divumwx` (at
+`/webcam`, for the card). If the NFS mount comes back after the containers
+started, restart them so they see it.
+
 ## Recreating this from scratch
 
 ### 1. Host prerequisites (outside Docker — not covered by this repo)
@@ -267,13 +371,20 @@ automatically.
   that number, it is not portable as-is.
 - Both of the above need a real TTY for the `sudo` password — they can't run
   from an unattended script.
+- **NFS mount for the webcam** (only if you want the DivumWX webcam): see
+  [The webcam](#the-webcam). Without it, Docker creates an empty
+  `/mnt/nwcom/webcam` and the webcam card just shows no image.
+- **Cloudflare**: point new.napervilleweather.net at the new host's port
+  8088.
 
 ### 2. Configure secrets and bring up the stack
 
 ```
 git clone <this repo> && cd weewxrtlsdr
 cp data/weewx.conf.example data/weewx.conf
-# edit data/weewx.conf: [[FTP]] password = ... (see "Secrets" below)
+# edit data/weewx.conf: [[FTP]] password = ... and
+#   [WeatherAPI][[Alerts]] app_id = ... (see "Secrets" below)
+# restore data/archive/*.sdb and data/divumwx/ from a backup tarball (below)
 docker compose up -d --build
 ```
 
@@ -284,12 +395,24 @@ extension's files and its `weewx.conf` additions are already baked into
 no `weectl extension install` step to re-run on a fresh clone — copying the
 example config and building is enough.
 
+DivumWX is the exception, partly. Its code (`data/bin/user/divumwx*.py`,
+`data/skins/DivumWX/`) and its `weewx.conf` sections are tracked, but its
+web folder `data/divumwx/` (about 17 MB, copied in by its installer) is
+git-ignored. On a new host, either restore `data/divumwx/` from the weekly
+backup tarball (it's under `project/data/divumwx/`), or re-run the
+installer as described in [How it was installed](#how-it-was-installed-and-how-to-update-it).
+The databases are not in git either: restore `weewx.sdb`, `weewxwd.sdb` and
+`divumwx_extras.sdb` from the tarball's `db/` folder into `data/archive/`.
+Without them weewx starts with empty databases (and DivumWX's history
+starts over).
+
 ### 3. Verify
 
 - `docker compose logs weewx` — LOOP packets should show real decoded values
   (`outTemp`, `windDir`, etc.) within a few minutes; the RF sync-up takes a
   little while.
 - `curl -I localhost:8080` — the local `Seasons` site.
+- `curl -I localhost:8088` — the DivumWX dashboard; `docker compose logs weewx | grep -i divumwx` for its services and report.
 - `docker compose logs weewx | grep ftpgenerator` — the FTP push to the
   external site succeeding, at the archive interval (5 min by default).
 - `docker compose logs weewx | grep mqttsubscribe` — confirms the MQTT
@@ -301,8 +424,8 @@ example config and building is enough.
 ## Secrets
 
 `data/weewx.conf` is git-ignored (it's the live config, holds a real FTP
-password) — `data/weewx.conf.example` is the tracked template with
-`password = replace_me`. This is the same "example file, gitignored real
+password and the OpenWeatherMap key for DivumWX's alerts) — `data/weewx.conf.example` is the tracked template with
+`password = replace_me` and `app_id = replace_me`. This is the same "example file, gitignored real
 file" pattern as `.env`/`.env.example`, just applied to weewx's single
 monolithic config file since weewx has no native env-var substitution. When
 weewx.conf changes in a way worth keeping (a new report stanza, a driver
@@ -386,6 +509,7 @@ to match — the mapping is entirely by topic string, not device identity.
 
 ## Credits
 
+- [weewx-divumwx](https://github.com/Millardiang/weewx-divumwx) — the DivumWX dashboard skin and services (GPL-3)
 - [weewx](https://weewx.com/) (Tom Keffer et al.) — the core weather
   station software.
 - [felddy/weewx](https://github.com/felddy/docker-weewx) — the Docker image

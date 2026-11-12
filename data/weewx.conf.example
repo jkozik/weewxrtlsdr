@@ -243,7 +243,7 @@ version = 5.1.0
                 uv_index = %.1f
                 watt_per_meter_squared = %.0f
                 NONE = --
-
+    
     [[GaugeDataReport]]
         # Generates gauge-data.txt for the SteelSeries gauges on the
         # Saratoga template site. Flat, matching everything else uploaded
@@ -254,7 +254,7 @@ version = 5.1.0
         HTML_ROOT = public_html
         skin = SteelSeriesGauge
         enable = true
-
+    
     [[FTP]]
         # FTP'ing the results to a webserver is treated as just another report,
         # albeit one with an unusual report generator!
@@ -372,6 +372,92 @@ version = 5.1.0
                 # The following line is used to keep the above lines indented
                 # properly. It can be ignored.
                 unused = unused
+    [[DivumWXReport]]
+        skin = DivumWX
+        enable = true
+        HTML_ROOT = /data/divumwx
+        skin_semantics = 2
+        lang = en
+        
+        # DO NOT CHANGE THIS VALUE. DivumWX requires unit_system = METRICWX
+        # here, regardless of this station's own configured unit system.
+        #
+        # loop.json (via [LiveData], see its own unit_system a little further
+        # down this file) is hardcoded to METRICWX and always has been. If
+        # DivumWXReport uses anything else, charts.json and archive.json will
+        # disagree with loop.json on units for the exact same observations --
+        # the front-end has no way to reconcile that; it expects one
+        # consistent baseline throughout and does its own conversion to the
+        # visitor's preferred display units from there.
+        #
+        # Concretely: on a station whose own unit_system is US, changing this
+        # back to US (or removing it) makes every number in charts.json and
+        # archive.json come through in US units while loop.json stays metric
+        # -- this is the exact "bizarre things happen" bug reported by a US
+        # user in beta and fixed by pinning this value.
+        #
+        # If DivumWX is ever updated to do its own explicit per-field unit
+        # conversion in every .tmpl file (rather than relying on one ambient
+        # report-level baseline), this constraint could be lifted -- but that's
+        # a substantial rewrite of charts_json.tmpl/archive_json.tmpl, not a
+        # config change, and hasn't happened as of this fix.
+        unit_system = METRICWX
+        [[[Defaults]]]
+            [[[[Units]]]]
+                [[[[[Groups]]]]]
+                    group_altitude = meter
+                    group_degree_day = degree_C_day
+                    group_pressure = hPa
+                    group_rain = mm
+                    group_rainrate = mm_per_hour
+                    group_speed = meter_per_second
+                    group_speed2 = meter_per_second2
+                    group_temperature = degree_C
+                    mbar = '"mbar"'
+                    hPa = '"hPa"'
+                    inHg = '"in"'
+                    kPa = '"kPa"'
+                    mmHg = '"mmHg"'
+                    mm_per_hour = '"mm"'
+                    cm_per_hour = '"cm"'
+                    inch_per_hour = '"in"'
+                    km_per_hour = '"km/h"'
+                    knot = '"kts"'
+                    meter_per_second = '"m/s"'
+                    mile_per_hour = '"mph"'
+            [[[[Labels]]]]
+                day = '" day", " days"'
+                hour = '" hour", " hours"'
+                minute = '" minute", " minutes"'
+                second = '" second", " seconds"'
+                NONE = '""'
+            [[[[Generic]]]]
+                txBatteryStatus = Transmitter
+                windBatteryStatus = Wind
+                rainBatteryStatus = Rain
+                outTempBatteryStatus = Outside Temperature
+                inTempBatteryStatus = Inside Temperature
+                consBatteryVoltage = Console
+                heatingVoltage = Heating
+                supplyVoltage = Supply
+                referenceVoltage = Reference
+                rain_today = Rain Today
+                wind = Wind
+            [[[[Ordinates]]]]
+                directions = "North, NNE, NE, ENE, East, ESE, SE, SSE, South, SSW, SW, WSW, West, WNW, NW, NNW, N/A"
+        [[[CheetahGenerator]]]
+            encoding = utf8
+            search_list_extensions = user.stats.MyStats, user.divumwx.TimeSince, user.divumwx_cards.DivumwxCards
+            [[[[DVMDATA]]]]
+                encoding = utf8
+                [[[[[AllCharts]]]]]
+                    template = jsondata/charts.json.tmpl
+                [[[[[WeatherData]]]]]
+                    template = jsondata/archive.json.tmpl
+                [[[[[Strings]]]]]
+                    template = jsondata/strings.json.tmpl
+        [[[Generators]]]
+            generator_list = weewx.cheetahgenerator.CheetahGenerator
 
 ##############################################################################
 
@@ -444,7 +530,7 @@ version = 5.1.0
         barometer = prefer_hardware
         cloudbase = prefer_hardware
         dewpoint = prefer_hardware
-        ET = prefer_hardware
+        ET = software
         heatindex = prefer_hardware
         humidex = prefer_hardware
         inDewpoint = prefer_hardware
@@ -454,6 +540,9 @@ version = 5.1.0
         windrun = prefer_hardware
         wet_bulb = prefer_hardware
         abs_humidity = prefer_hardware, archive
+        vpd = software
+        AirDensity = software
+        lightning_strike_count = prefer_hardware
 
 ##############################################################################
 
@@ -516,6 +605,16 @@ version = 5.1.0
         table_name = archive
         manager = weewx.manager.DaySummaryManager
         schema = user.wsschema.ws_schema
+    [[divumwx_extras_binding]]
+        database = divumwx_extras_db
+        table_name = archive
+        manager = weewx.manager.DaySummaryManager
+        schema = user.divumwx.schema
+    [[boltek_binding]]
+        database = boltek_sqlite
+        table_name = archive
+        manager = weewx.manager.Manager
+        schema = user.divumwx_boltek.schema
 
 ##############################################################################
 
@@ -538,6 +637,12 @@ version = 5.1.0
     [[ws_mysql]]
         database_type = MySQL
         database_name = weewxwd
+    [[divumwx_extras_db]]
+        database_name = divumwx_extras.sdb
+        database_type = SQLite
+    [[boltek_sqlite]]
+        database_name = divumwx_boltek.sdb
+        database_type = SQLite
 
 ##############################################################################
 
@@ -570,10 +675,10 @@ version = 5.1.0
     # This section specifies which services should be run and in what order.
     [[Services]]
         prep_services = weewx.engine.StdTimeSynch
-        data_services = user.mqttsubscribe.MQTTSubscribeService,
+        data_services = user.mqttsubscribe.MQTTSubscribeService, user.divumwx.SkyfieldLoopData, user.divumwx.DataInjectService, user.divumwx.CloudCoverageOverrideService, user.divumwx.LiveDataService, user.divumwx.WeatherAPIService, user.divumwx.TimelapseService, user.divumwx_boltek.BoltekLightningService, user.divumwx_meteoalarm.MeteoalarmService
         process_services = weewx.engine.StdConvert, weewx.engine.StdCalibrate, weewx.engine.StdQC, weewx.wxservices.StdWXCalculate, user.ws.WsWXCalculate
-        xtype_services = weewx.wxxtypes.StdWXXTypes, weewx.wxxtypes.StdPressureCooker, weewx.wxxtypes.StdRainRater, weewx.wxxtypes.StdDelta, user.wsxtypes.StdWSXTypes
-        archive_services = weewx.engine.StdArchive, user.ws.WsArchive
+        xtype_services = weewx.wxxtypes.StdWXXTypes, weewx.wxxtypes.StdPressureCooker, weewx.wxxtypes.StdRainRater, weewx.wxxtypes.StdDelta, user.wsxtypes.StdWSXTypes, user.divumwx.AirDensityService, user.divumwx.vpdService, user.divumwx.LastNonZeroService
+        archive_services = weewx.engine.StdArchive, user.ws.WsArchive, user.divumwx.SunshineDuration, user.divumwx.DivumwxExtrasService
         restful_services = weewx.restx.StdStationRegistry, weewx.restx.StdWunderground, weewx.restx.StdPWSweather, weewx.restx.StdCWOP, weewx.restx.StdWOW, weewx.restx.StdAWEKAS
         report_services = weewx.engine.StdPrint, weewx.engine.StdReport, user.rtcr.RealtimeClientraw
 
@@ -644,11 +749,11 @@ version = 5.1.0
 
 [MQTTSubscribeService]
     # This section is for the MQTTSubscribe service.
-
+    
     enable = true
     host = 192.168.100.174
     port = 1883
-
+    
     [[topics]]
         # IMPORTANT: this must match the unit system rtldavis/the rest of the
         # packet already uses (US), NOT the sensor's own native units. Every
@@ -662,7 +767,7 @@ version = 5.1.0
         # converted values in individual LOOP packets. Per-field 'units'
         # below tells it what unit the *incoming* MQTT value is actually in.
         unit_system = US
-
+        
         # The sensor publishes every 30s; rtldavis LOOP packets arrive every
         # ~2-3s. Without this, MQTT data almost always falls just outside the
         # narrow window between consecutive LOOP packet timestamps and gets
@@ -670,7 +775,7 @@ version = 5.1.0
         # interval"). 60s covers the publish interval with margin.
         adjust_start_time = 60
         adjust_end_time = 60
-
+        
         # CRITICAL: without this, TopicManager.get_accumulated_data() sets
         # target_data['dateTime'] to the *MQTT message's own* accumulated
         # timestamp (which can be up to adjust_end_time seconds stale) and
@@ -686,19 +791,162 @@ version = 5.1.0
         # workaround: "Force dateTime to packet's datetime so that the
         # packet datetime is not updated to the MQTT datetime".
         ignore_end_time = true
-
+        
         [[[message]]]
             type = individual
-
+        
         [[[m5-env3/sensor/indoor_temperature/state]]]
             name = inTemp
             units = degree_C
-
+        
         [[[m5-env3/sensor/indoor_humidity/state]]]
             # No 'units' override needed -- relative humidity (%) is the
             # same value in every weewx unit system.
             name = inHumidity
-
+        
         [[[m5-env3/sensor/indoor_pressure/state]]]
             name = pressure
             units = hPa
+[AirDensity]
+    algorithm = simple
+[vpd]
+    algorithm = tetens
+[RadiationDays]
+    min_sunshine = 120
+[Sunduration]
+    global_coeff = 1.0
+    B_coeff = 0.06
+[LastNonZero]
+    algorithm = simple
+[DataInjectService]
+    [[source_airquality]]
+        path = /data/divumwx/jsondata/airquality.txt
+        json_path = current
+        [[[mapping]]]
+            carbon_monoxide = co
+            nitrogen_dioxide = no2
+            sulphur_dioxide = so2
+            ozone = o3
+            ammonia = nh3
+            aerosol_optical_depth = aerosol_optical_depth
+            dust = dust
+            alder_pollen = alder_pollen
+            birch_pollen = birch_pollen
+            olive_pollen = olive_pollen
+            grass_pollen = grass_pollen
+            mugwort_pollen = mugwort_pollen
+            ragweed_pollen = ragweed_pollen
+    [[source_forecast]]
+        path = /data/divumwx/jsondata/forecastcard.txt
+        json_path = current
+        [[[mapping]]]
+            cloud_cover = cloudcover
+[LiveData]
+    json_file = /data/divumwx/jsondata/loop.json
+    update_interval = 2
+    unit_system = METRICWX
+[SkyfieldLoopData]
+    target_path = /data/divumwx/jsondata/almanac.json
+[CloudCoverageOverride]
+    json_file = /data/divumwx/jsondata/cloud_coverage.json
+    max_age_seconds = 300
+[DivumWXCards]
+    warnings_source = openweather
+    in_uk = False
+    in_england = False
+    in_northern_hemisphere = True
+    page_background = seasonal
+    rain_sensor = tipping
+    enabled_cards = cardClockOutlook, cardCurrent, cardForecast, cardTemperature, cardAnemometer, cardWindCompass, cardBarometer, cardHumidity, cardEarthDaylight, cardSolarDial, cardGeocentric, cardMoonPhase, cardPollen, cardGreenhouseGas, cardEarthquake, cardWindyRadar, cardTippingRain, cardSolarRadiation, cardUvIndex, cardVapourPressureDeficit, cardEvapoTranspiration, cardWebcam
+    # LOCAL CHANGE: webcam = fixed2.jpg from 192.168.100.153 (NFS /mnt/nwcom,
+    # mounted read-only into the containers at <divumwx>/webcam)
+    webcam_title = Naperville Webcam
+    webcam_image = webcam/fixed2.jpg
+    webcam_mode = daylight
+    webcam_count = 1
+    solar_cards_asked = yes
+    default_cards_added = cardWindyRadar,
+[WeatherAPI]
+    [[Alerts]]
+        app_id = replace_me
+        enabled = True
+        api_type = openweather
+        poll_interval = 1800
+        data_path = /data/divumwx/jsondata/openweathermap.txt
+    [[Forecast]]
+        enabled = True
+        api_type = openmeteo
+        data_path = /data/divumwx/jsondata/forecastcard.txt
+        forecast_model = ""
+    [[Airquality]]
+        enabled = True
+        api_type = airquality
+        data_path = /data/divumwx/jsondata/airquality.txt
+    [[Earthquakes]]
+        enabled = True
+        api_type = earthquakes
+        data_path = /data/divumwx/jsondata/eq.txt
+    [[Ki]]
+        enabled = True
+        api_type = ki
+        data_path = /data/divumwx/jsondata/ki.txt
+    [[K2]]
+        enabled = True
+        api_type = k2
+        data_path = /data/divumwx/jsondata/k2.txt
+    [[Ovation]]
+        enabled = True
+        api_type = ovation
+        data_path = /data/divumwx/jsondata/ovation.txt
+    [[Metar]]
+        enabled = True
+        api_type = custom
+        url = https://aviationweather.gov/api/data/metar?ids=KORD&format=json
+        poll_interval = 300
+        data_path = /data/divumwx/jsondata/me.txt
+    [[Flood]]
+        api_type = flood
+        enabled = False
+        data_path = /data/divumwx/jsondata/flood.txt
+    [[AuroraWatch]]
+        api_type = aurorawatch
+        enabled = True
+        poll_interval = 120
+        data_path = /data/divumwx/jsondata/aurora.txt
+    [[HeatAlert]]
+        api_type = heatalert
+        enabled = False
+        data_path = /data/divumwx/jsondata/heat.txt
+    [[ColdAlert]]
+        api_type = coldalert
+        enabled = False
+        data_path = /data/divumwx/jsondata/cold.txt
+    [[MetOfficeRSS]]
+        api_type = metofficerss
+        enabled = False
+        data_path = /data/divumwx/jsondata/metofficerss.txt
+[Timelapse]
+    site_root = /data/divumwx   # LOCAL CHANGE: DivumWX lives outside public_html
+    source_image = webcam/fixed2.jpg
+    # LOCAL CHANGE: the camera image only changes every 10 minutes
+    capture_interval = 600
+    week_interval = 1800
+    output_dir = webcam-timelapse
+[BoltekLightning]
+    # NSD Bridge's NSDRealtime.json (or NexStorm's ngxarchive.json): a path
+    # relative to the DivumWX site folder, an absolute path, or a URL such
+    # as http://nexstorm-pc:8090/data/NSDRealtime.json.
+    source_file = NSDRealtime.json
+    # Strikes this close (km) count as close strikes.
+    close_distance = 16
+    poll_interval = 10
+    archive_interval = 300
+    stale_after = 600
+    site_root = /data/divumwx   # LOCAL CHANGE: DivumWX lives outside public_html
+    json_file = jsondata/boltek.json
+    history_file = jsondata/boltek_history.json
+    binding = boltek_binding
+    # false: boltek.json and boltek_history.json are supplied ready-made, so
+    # nothing is converted. If they're elsewhere, set direct_json_source and
+    # direct_history_source (paths or URLs) and they're copied into place.
+    convert = true
