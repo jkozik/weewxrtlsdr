@@ -37,6 +37,11 @@ RUN env -u PIP_TARGET -u PYTHONPATH /opt/venv/bin/pip install --no-cache-dir pah
 # DivumWX skin (weewx-divumwx) needs skyfield (astronomy) and requests
 # (forecast/METAR/alerts downloads); same PIP_TARGET/PYTHONPATH issue.
 RUN env -u PIP_TARGET -u PYTHONPATH /opt/venv/bin/pip install --no-cache-dir skyfield requests
+# System timezone = the station's (TZ in docker-compose.yml). DivumWX's
+# archive.json template reads /etc/timezone / /etc/localtime, not $TZ, and
+# felddy/weewx leaves them at UTC, so the dashboard clock showed UTC.
+RUN echo America/Chicago > /etc/timezone \
+    && ln -sf /usr/share/zoneinfo/America/Chicago /etc/localtime
 USER weewx
 COPY --from=builder /opt/rtldavis/bin/rtldavis /opt/rtldavis/bin/rtldavis
 COPY --from=builder /opt/rtldavis/lib/librtlsdr.so* /opt/rtldavis/lib/
