@@ -22,7 +22,8 @@ RUN go install github.com/lheijst/rtldavis@latest
 # ---- final: felddy/weewx image + the compiled artifacts above ----
 FROM felddy/weewx:5.5.6
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends libusb-1.0-0 \
+# ffmpeg: DivumWX's webcam timelapse (appends one frame per capture).
+RUN apt-get update && apt-get install -y --no-install-recommends libusb-1.0-0 ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 # weewx-saratoga's rtcr.py still imports the Python 2/3 compat shim `six`,
 # not present in this image's venv. felddy/weewx points PIP_TARGET/PYTHONPATH
