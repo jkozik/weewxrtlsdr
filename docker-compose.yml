@@ -54,3 +54,23 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # DivumWX dashboard (new.napervilleweather.net via Cloudflare). Its web
+  # folder is data/divumwx, deliberately OUTSIDE data/public_html so the
+  # weewx FTP report (napervilleweather.com) never uploads it.
+  nginx-divumwx:
+    image: nginx:1.27-alpine
+    container_name: nginx-divumwx
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+    volumes:
+      - ./data/divumwx:/usr/share/nginx/html:ro
+    depends_on:
+      weewx:
+        condition: service_started
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

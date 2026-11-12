@@ -20,3 +20,15 @@ data/weewx.conf.2*
 *.log
 .claude/
 mosquitto/data/
+# DivumWX: generated web folder and the docs/helpers its installer drops
+# next to weewx.conf
+data/divumwx/
+data/build_update.py
+data/CHANGELOG.md
+data/divumwx_uninstall_helper.py
+data/INSTALLATION_GUIDE.md
+data/install.py
+data/make_meteoalarm_icons.py
+data/README.md
+data/TROUBLESHOOTING.md
+data/VERSIONING_SCHEME.md

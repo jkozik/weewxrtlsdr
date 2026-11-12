@@ -33,6 +33,9 @@ RUN env -u PIP_TARGET -u PYTHONPATH /opt/venv/bin/pip install --no-cache-dir six
 # MQTTSubscribe (weewx-mqtt/subscribe) needs the paho-mqtt client; same
 # PIP_TARGET/PYTHONPATH shadowing issue as six above.
 RUN env -u PIP_TARGET -u PYTHONPATH /opt/venv/bin/pip install --no-cache-dir paho-mqtt
+# DivumWX skin (weewx-divumwx) needs skyfield (astronomy) and requests
+# (forecast/METAR/alerts downloads); same PIP_TARGET/PYTHONPATH issue.
+RUN env -u PIP_TARGET -u PYTHONPATH /opt/venv/bin/pip install --no-cache-dir skyfield requests
 USER weewx
 COPY --from=builder /opt/rtldavis/bin/rtldavis /opt/rtldavis/bin/rtldavis
 COPY --from=builder /opt/rtldavis/lib/librtlsdr.so* /opt/rtldavis/lib/
