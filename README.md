@@ -363,6 +363,14 @@ of freezing if it goes away later. `docker-compose.yml` bind-mounts
 `/webcam`, for the card). If the NFS mount comes back after the containers
 started, restart them so they see it.
 
+The camera folder also holds test images and a `wget` log (which shows the
+camera's internal IP), so `nginx-divumwx` uses its own config,
+`nginx-divumwx/default.conf`: the stock nginx default plus a `/webcam/`
+rule that serves only `fixed2.jpg` and returns 404 for everything else.
+To switch cameras, add the new file name there as well as in `weewx.conf`
+(`webcam_image`, `[Timelapse] source_image`), then
+`docker compose up -d nginx-divumwx`.
+
 ## Recreating this from scratch
 
 ### 1. Host prerequisites (outside Docker — not covered by this repo)
