@@ -284,3 +284,97 @@ A Saratoga Template page flagged humidity as `--` on 2026-10-24 around
   `--`/missing reading gracefully instead of surfacing it as an error.
   Nothing changed on the weewxrtlsdr side for this — treated as a one-off
   transient blip, not a recurring bug to chase further right now.
+
+## 2026-11-08 to 11-10 — Importing the Cumulus history (2017-2026)
+
+Goal: bring the old Cumulus 1.9.4 station history into `weewx.sdb` so the
+Envoy + Cumulus VM can eventually be retired. Full procedure and scripts
+are in README "Importing the Cumulus history" and `cumulus-import/`.
+
+- The Cumulus logs were messier than expected: most months from Nov 2017
+  on have two rows per timestamp (likely two Cumulus instances writing the
+  same log), 158°F "sensor lost" temperatures, humidity stuck at ≤1% from
+  Sep 2025, and a dead anemometer (wind 0) Jul 2025-Jan 2026.
+  `clean_cumulus.py` dedupes, blanks the bad readings, and rebuilds rain
+  from the rain counter. Daily rain matched the Cumulus dayfile on 3229 of
+  3245 days.
+- Trial import ran on a copy of the DB first (about 80 minutes), then
+  `verify_trial.py` compared it. The trial crashed at the very end in
+  calc-missing ("No module named 'user'") because the trial folder had no
+  `bin/user`; `weectl database calc-missing` was re-run separately with it
+  mounted.
+- Live swap 2026-11-10 ~08:30 CST (weewx down about 4 minutes): trial copy
+  plus the RF records written since the trial. 478,386 records total.
+  Deleted `NOAA-2026-09.txt` so it was rebuilt with the full month.
+- Gotchas: the host clock is UTC (use `TZ=America/Chicago` when reading
+  times); weewx 5.1's Cumulus importer field is `curr_in_temp` (its example
+  config says `cur_in_temp`).
+- Back-out copies: `~/cumulus-import/backup/weewx.sdb.pre-live-swap-20261110`.
+
+## 2026-11-10 — WeeWX 5.1 → 5.5.2
+
+DivumWX needs WeeWX 5.4 or later, so the base image moved from
+`felddy/weewx:5.1` to `felddy/weewx:5.5.6` (WeeWX 5.5.2, Python 3.14,
+Debian trixie). Done on branch `upgrade-weewx-5.5`: build and test first,
+then the live switch at 23:26 CST.
+
+- felddy/weewx-docker checked first: still maintained (5.5.x releases every
+  few days), though there was an 18-month gap between 5.1 and 5.4.
+- One real break: WeeWX 5.5 passes `stop_event` to report generators, and
+  weewx-saratoga's `stackedwindrose.py` didn't accept it. Patched
+  `__init__` to take `stop_event=None` (marked LOCAL CHANGE; works on 5.1
+  too). Re-apply if weewx-saratoga is ever reinstalled.
+- Database schema unchanged between 5.1 and 5.5 (checked before and
+  after), so going back to 5.1 is just re-tagging the old image.
+- Harmless: `rtldavis.py` logs `SyntaxWarning: invalid escape sequence`
+  on Python 3.14 (regex strings that should be raw strings).
+- Back-out: `git switch main`, `docker tag weewxrtlsdr-weewx:5.1
+  weewxrtlsdr-weewx:latest`, `docker compose up -d --no-build weewx`.
+
+## 2026-11-12 — DivumWX dashboard at new.napervilleweather.net
+
+Goal: recreate the napervilleweather.net (Weather34 / CU-HWS) look with
+the maintained successor, DivumWX 2.2.1, on the way to retiring the old
+site. Done on branch `divumwx`, one step at a time with a check after
+each. How-to and gotchas are in README "The DivumWX dashboard".
+
+- Design decision: DivumWX's web folder is `data/divumwx/`, served by its
+  own `nginx-divumwx` container on :8088, NOT inside `public_html`
+  (everything in `public_html` is FTP'd to napervilleweather.com).
+  Cloudflare maps new.napervilleweather.net → :8088.
+- Installer surprises: the 2.2.1 release zip refuses a fresh install
+  (it ships `divumwx_update.json`), so install 2.2.0 then the 2.2.0→2.2.1
+  update package. Both put files at `[StdReport] HTML_ROOT`/divumwx, so
+  `HTML_ROOT = divumwx` must be set temporarily for every install or
+  update. The test run forgot this once and the update landed in
+  `public_html/divumwx`.
+- Settings: METAR KORD; alerts from OpenWeatherMap One Call 3.0 (key in
+  `weewx.conf` only, never committed; 48 calls a day); old Weather34
+  settings file with its keys moved to `~/secrets/`.
+- Webcam: the camera images live on 192.168.100.153. Installed
+  `nfs-common`, added a permanent read-only NFS mount at `/mnt/nwcom`
+  (fstab `ro,soft,nofail`; old fstab saved as
+  `/etc/fstab.pre-nfs-20261112`), bind-mounted into both containers.
+  Using `fixed2.jpg` in daylight mode.
+- Timelapse needs `ffmpeg` in the image (+431 MB, more than the 100-300 MB
+  estimated). It appends one frame per capture to 5 videos, so no image
+  files pile up; the daily copies are pruned after 3 days.
+- Clock showed UTC: DivumWX's `archive.json` template reads
+  `/etc/timezone` and `/etc/localtime`, not `$TZ`, and felddy leaves them
+  at UTC. Fixed in the Dockerfile.
+- Backup script now also snapshots `divumwx_extras.sdb` and excludes the
+  timelapse videos and the NFS webcam folder.
+
+## 2026-11-14 — Extra databases; a false alarm
+
+- Added `divumwx_boltek.sdb` to the backup (all zeros, no Boltek sensor,
+  but now a restore brings back every file). README gained "The extra
+  databases": `data/archive/` holds four databases (`weewx.sdb`,
+  `weewxwd.sdb`, `divumwx_extras.sdb`, `divumwx_boltek.sdb`), and every
+  upgrade should back up and restore all of them together.
+- False alarm worth remembering: the dashboard looked like it showed
+  Celsius under a °F label. It was correct; it was just 37°F in Naperville
+  while 60s in Florida. Two lessons: DivumWX stores everything in metric
+  and converts in the browser (the visitor's unit menu, default UK/°C);
+  and the page is built by JavaScript, so `curl` can't show what's on
+  screen. Check the JSON in `data/divumwx/jsondata/` or send a screenshot.
