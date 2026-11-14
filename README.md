@@ -249,7 +249,7 @@ outputs, with the goal of retiring the old Weather34 site.
 | DivumWX version | 2.2.1 (needs WeeWX 5.4 or later; this stack runs 5.5) |
 | Web folder | `data/divumwx/` (generated, git-ignored), served by the `nginx-divumwx` container on **:8088** |
 | Public URL | https://new.napervilleweather.net/ (Cloudflare reverse proxy → this host's :8088) |
-| Its own database | `data/archive/divumwx_extras.sdb` (sunshine, VPD, air quality, pollen, ...). It never changes `weewx.sdb`. |
+| Its own databases | `data/archive/divumwx_extras.sdb` (sunshine, VPD, air quality, pollen, ...) and `data/archive/divumwx_boltek.sdb` (Boltek lightning sensor log; all zeros here, since there's no Boltek). It never changes `weewx.sdb`. See [The extra databases](#the-extra-databases-read-before-any-upgrade). |
 | Python packages | `skyfield`, `requests` (and `ffmpeg` for the timelapse), installed in the `Dockerfile` |
 | External data (no keys) | Open-Meteo forecast and air quality, aviationweather.gov METAR (**KORD**), EMSC earthquakes, NOAA space weather |
 | Weather alerts | OpenWeatherMap One Call 3.0 ("One Call by Call" plan, free up to 1,000 calls a day; DivumWX uses 48). The key is `[WeatherAPI][[Alerts]] app_id` in `weewx.conf`. |
@@ -269,7 +269,8 @@ lives in `data/divumwx/` instead, served only by `nginx-divumwx`.
 DivumWX's installer asks questions interactively and works out its web
 folder from `[StdReport] HTML_ROOT`. To install or update it:
 
-1. Back up `data/weewx.conf` and `data/archive/`, then
+1. Back up `data/weewx.conf` and all of `data/archive/` (see
+   [The extra databases](#the-extra-databases-read-before-any-upgrade)), then
    `docker compose stop weewx`.
 2. **Temporarily** set `[StdReport] HTML_ROOT = divumwx` in `data/weewx.conf`
    (the installer then uses `/data/divumwx`). Forgetting this on an update
@@ -315,6 +316,31 @@ Gotchas:
 - `weectl extension uninstall divumwx` doesn't undo its `weewx.conf`
   sections. To back out, restore the `weewx.conf` backup from step 1 and
   restart. `weewx.sdb` is never touched.
+
+### The extra databases (read before any upgrade)
+
+`data/archive/` holds **four** SQLite databases, not just `weewx.sdb`:
+
+| Database | Written by | What's in it |
+|---|---|---|
+| `weewx.sdb` | WeeWX | The station archive (2017 to now) |
+| `weewxwd.sdb` | weewx-saratoga (WD) extension | Extra observations for the Saratoga site |
+| `divumwx_extras.sdb` | DivumWX | Pollen, cloud cover, air density, VPD, sunshine, ... since 2026-11-12. Comes from Open-Meteo and **can't be backfilled**. |
+| `divumwx_boltek.sdb` | DivumWX | Boltek lightning log (all zeros, no Boltek here) |
+
+The weekly backup script snapshots all four. When upgrading WeeWX, DivumWX
+or weewx-saratoga:
+
+- Back up **all of `data/archive/`**, not just `weewx.sdb`. (For example:
+  `cp -a data/archive ~/cumulus-import/backup/archive.pre-<upgrade>-<date>`
+  with the weewx container stopped.)
+- An upgrade can change the schema of any of them (DivumWX and weewxwd add
+  their own columns). To back out, restore the whole set together, along
+  with `weewx.conf`, so they stay consistent with each other.
+- If an upgrade adds a new database to `data/archive/`, add it to the
+  `for DB in ...` loop in `weewxrtlsdrbck.sh` and to the restore list under
+  [Recreating this from scratch](#recreating-this-from-scratch).
+- `weewx.sdb` itself didn't change schema going from WeeWX 5.1 to 5.5.
 
 ### The webcam
 
@@ -401,8 +427,8 @@ web folder `data/divumwx/` (about 17 MB, copied in by its installer) is
 git-ignored. On a new host, either restore `data/divumwx/` from the weekly
 backup tarball (it's under `project/data/divumwx/`), or re-run the
 installer as described in [How it was installed](#how-it-was-installed-and-how-to-update-it).
-The databases are not in git either: restore `weewx.sdb`, `weewxwd.sdb` and
-`divumwx_extras.sdb` from the tarball's `db/` folder into `data/archive/`.
+The databases are not in git either: restore `weewx.sdb`, `weewxwd.sdb`,
+`divumwx_extras.sdb` and `divumwx_boltek.sdb` from the tarball's `db/` folder into `data/archive/`.
 Without them weewx starts with empty databases (and DivumWX's history
 starts over).
 
