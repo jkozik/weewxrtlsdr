@@ -458,6 +458,10 @@ version = 5.1.0
                     template = jsondata/strings.json.tmpl
         [[[Generators]]]
             generator_list = weewx.cheetahgenerator.CheetahGenerator
+        [[[Extras]]]
+            # Dashboard title (LOCAL CHANGE in jsondata/archive.json.tmpl);
+            # without it DivumWX shows [Station] location.
+            station_title = NapervilleWeather.net
 
 ##############################################################################
 
