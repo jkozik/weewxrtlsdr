@@ -126,8 +126,8 @@ version = 5.1.0
         
         # If you wish to post to CWOP, set the option 'enable' to true,
         # then specify the station ID (e.g., CW1234).
-        enable = false
-        station = replace_me
+        enable = true
+        station = CW7164
         # If this is an APRS (radio amateur) station, specify the
         # passcode (e.g., 12345). Otherwise, ignore.
         passcode = replace_me
@@ -138,8 +138,8 @@ version = 5.1.0
         # If you wish to post to PWSweather.com, set the option 'enable' to
         # true, then specify a station and password.
         # Use quotes around the password to guard against parsing errors.
-        enable = false
-        station = replace_me
+        enable = true
+        station = NAPERVILLE
         password = replace_me
     
     [[WOW]]
@@ -159,8 +159,8 @@ version = 5.1.0
         # 'enable' to true,  then specify a station (e.g., 'KORHOODR3'). Use
         # the station key (find it at
         # https://www.wunderground.com/member/devices) for the password.
-        enable = false
-        station = replace_me
+        enable = true
+        station = KILNAPER7
         password = replace_me
         
         # Set the following to True to have weewx use the WU "Rapidfire"

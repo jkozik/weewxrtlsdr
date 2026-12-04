@@ -19,6 +19,7 @@ The table below summarizes the Ins/Outs:
 | FTP | clientraw.txt, NOAA reports, PNGs → `192.168.100.208:30421` | `weewx.conf` `[[FTP]]` |
 | Web | local preview on :8080 | `docker-compose.yml` nginx |
 | Web (DivumWX) | DivumWX dashboard on :8088 → [new.napervilleweather.net](https://new.napervilleweather.net/) via a Cloudflare reverse proxy | `docker-compose.yml` nginx-divumwx; `weewx.conf` `[[DivumWXReport]]` |
+| Uploads | Every archive record (5 min) → Weather Underground **KILNAPER7**, PWSweather **NAPERVILLE**, CWOP/APRS **CW7164**. Took over from Cumulus on 2026-12-04. | `weewx.conf` `[StdRESTful]` `[[Wunderground]]`, `[[PWSweather]]`, `[[CWOP]]` |
 | Webcam | `fixed2.jpg` from 192.168.100.153 over a read-only NFS mount → DivumWX webcam card and timelapse | host `/etc/fstab`; `docker-compose.yml`; `weewx.conf` `[DivumWXCards]`, `[Timelapse]` |
 
 This is just a piece of an end-to-end solution
@@ -26,7 +27,7 @@ This is just a piece of an end-to-end solution
 - The NapervilleWeather.com website is programmed in a different repository.
 
 
-The weewx container has three outputs from the one station:
+The weewx container has four outputs from the one station:
 - A normal weewx `Seasons`-skin website (this repo's own nginx container).
 - A Cumulus-compatible realtime/graph/NOAA feed (`weewx-saratoga` extension),
   delivered by FTP to an external website that renders it with the Saratoga
@@ -35,6 +36,10 @@ The weewx container has three outputs from the one station:
   external site's SteelSeries gauges page — a separate file/format from
   `clientraw.txt`, using the gauge package's own upstream weewx template
   rather than a third-party extension.
+- Uploads to Weather Underground (KILNAPER7), PWSweather (NAPERVILLE) and
+  CWOP/APRS (CW7164), using WeeWX's built-in `[StdRESTful]` uploaders. Cumulus
+  did this until 2026-12-04, and its uploads are now turned off so each
+  station gets only one feed.
 
 Indoor temperature/humidity/pressure — which the RF decode can never provide,
 since those come from the console's own onboard sensors, not the ISS
@@ -417,7 +422,9 @@ automatically.
 git clone <this repo> && cd weewxrtlsdr
 cp data/weewx.conf.example data/weewx.conf
 # edit data/weewx.conf: [[FTP]] password = ... and
-#   [WeatherAPI][[Alerts]] app_id = ... (see "Secrets" below)
+#   [WeatherAPI][[Alerts]] app_id = ... and
+#   [StdRESTful] [[Wunderground]] / [[PWSweather]] password, [[CWOP]] passcode
+#   (see "Secrets" below)
 # restore data/archive/*.sdb and data/divumwx/ from a backup tarball (below)
 docker compose up -d --build
 ```
@@ -449,6 +456,9 @@ starts over).
 - `curl -I localhost:8088` — the DivumWX dashboard; `docker compose logs weewx | grep -i divumwx` for its services and report.
 - `docker compose logs weewx | grep ftpgenerator` — the FTP push to the
   external site succeeding, at the archive interval (5 min by default).
+- `docker compose logs weewx | grep restx` — at startup, "Data for station
+  ... will be posted" for Wunderground-PWS, PWSWeather and CWOP. After that,
+  "Published record" for each one every 5 minutes.
 - `docker compose logs weewx | grep mqttsubscribe` — confirms the MQTT
   connection/subscriptions; `inTemp`/`inHumidity`/`pressure` should show real
   values in LOOP packets once the indoor sensor is flashed and publishing
@@ -458,8 +468,20 @@ starts over).
 ## Secrets
 
 `data/weewx.conf` is git-ignored (it's the live config, holds a real FTP
-password and the OpenWeatherMap key for DivumWX's alerts) — `data/weewx.conf.example` is the tracked template with
-`password = replace_me` and `app_id = replace_me`. This is the same "example file, gitignored real
+password, the OpenWeatherMap key for DivumWX's alerts, and the upload
+credentials). `data/weewx.conf.example` is the tracked template, with
+`password = replace_me`, `passcode = replace_me` and `app_id = replace_me`.
+The upload credentials are:
+
+- **Wunderground**: `password` is the 8-character *station key* from
+  wunderground.com/member/devices. It is not the account login password,
+  which WU no longer accepts for uploads.
+- **PWSweather**: `password` is the PWSweather station password (or API key).
+- **CWOP**: `passcode` is `-1` for a CW station with no ham licence.
+
+Station IDs are public, so they stay in the example file.
+
+This is the same "example file, gitignored real
 file" pattern as `.env`/`.env.example`, just applied to weewx's single
 monolithic config file since weewx has no native env-var substitution. When
 weewx.conf changes in a way worth keeping (a new report stanza, a driver
