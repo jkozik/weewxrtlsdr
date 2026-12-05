@@ -19,7 +19,7 @@ The table below summarizes the Ins/Outs:
 | FTP | clientraw.txt, NOAA reports, PNGs → `192.168.100.208:30421` | `weewx.conf` `[[FTP]]` |
 | Web | local preview on :8080 | `docker-compose.yml` nginx |
 | Web (DivumWX) | DivumWX dashboard on :8088 → [new.napervilleweather.net](https://new.napervilleweather.net/) via a Cloudflare reverse proxy | `docker-compose.yml` nginx-divumwx; `weewx.conf` `[[DivumWXReport]]` |
-| Uploads | Every archive record (5 min) → Weather Underground **KILNAPER7**, PWSweather **NAPERVILLE**, CWOP/APRS **CW7164**. Took over from Cumulus on 2026-12-04. | `weewx.conf` `[StdRESTful]` `[[Wunderground]]`, `[[PWSweather]]`, `[[CWOP]]` |
+| Uploads | Weather Underground **KILNAPER7** and PWSweather **NAPERVILLE** every archive record (5 min), CWOP/APRS **CW7164** every 10 min (WeeWX's CWOP default). Took over from Cumulus on 2026-12-04. Check CWOP at [findu](http://www.findu.com/cgi-bin/wxpage.cgi?CW7164). | `weewx.conf` `[StdRESTful]` `[[Wunderground]]`, `[[PWSweather]]`, `[[CWOP]]` |
 | Webcam | `fixed2.jpg` from 192.168.100.153 over a read-only NFS mount → DivumWX webcam card and timelapse | host `/etc/fstab`; `docker-compose.yml`; `weewx.conf` `[DivumWXCards]`, `[Timelapse]` |
 
 This is just a piece of an end-to-end solution
@@ -458,7 +458,19 @@ starts over).
   external site succeeding, at the archive interval (5 min by default).
 - `docker compose logs weewx | grep restx` — at startup, "Data for station
   ... will be posted" for Wunderground-PWS, PWSWeather and CWOP. After that,
-  "Published record" for each one every 5 minutes.
+  "Published record" every 5 minutes for Wunderground and PWSweather, and
+  every 10 minutes for CWOP. For Wunderground and PWSweather that means the
+  site accepted the upload. CWOP never acknowledges a packet, so for CWOP it
+  only means the packet was sent. To confirm CWOP received it, use findu
+  (plain `http://`, since findu's https certificate is broken):
+  - [Current conditions](http://www.findu.com/cgi-bin/wxpage.cgi?CW7164):
+    the latest readings and "last report received N minutes ago".
+  - [Raw CWOP packets](http://www.findu.com/cgi-bin/rawwx.cgi?call=CW7164):
+    every packet from the last 24 hours. weewx's packets end in
+    `.weewx-<version>-Rtldavis`.
+
+  The wxqa.com "CWOP members" page lags by hours, so don't use it to check
+  whether packets are arriving.
 - `docker compose logs weewx | grep mqttsubscribe` — confirms the MQTT
   connection/subscriptions; `inTemp`/`inHumidity`/`pressure` should show real
   values in LOOP packets once the indoor sensor is flashed and publishing
