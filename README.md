@@ -376,6 +376,49 @@ To switch cameras, add the new file name there as well as in `weewx.conf`
 (`webcam_image`, `[Timelapse] source_image`), then
 `docker compose up -d nginx-divumwx`.
 
+## Publishing to MQTT for the Tab5 dashboard
+
+`data/bin/user/tab5mqtt.py` (added 2026-12-05) publishes current conditions every
+10 s to the same `mosquitto` broker, for an M5Stack Tab5 wall dashboard built
+with ESPHome in a separate repo, [jkozik/esphome](https://github.com/jkozik/esphome).
+It only publishes: it never changes LOOP packets, archive records or the
+database, and it catches its own errors, so if it fails only the Tab5 feed stops.
+
+```
+ weewx-rtldavis                         mosquitto-weewxrtlsdr :1883        M5Stack Tab5
+ ┌────────────────────────┐  publish    ┌──────────────────────┐  sub   ┌──────────────┐
+ │ LOOP packets ─┐        │ every 10 s  │ weather/outTemp      │ ─────► │ big temp,    │
+ │ archive DB ───┼► tab5mqtt ─────────► │ weather/dayRain ...  │        │ big rain ... │
+ └───────────────┴────────┘  retained   └──────────────────────┘        └──────────────┘
+```
+
+All topics are retained, so a subscriber gets current values as soon as it
+connects. Values are plain numbers in US units:
+
+| Topic | Value |
+|---|---|
+| `weather/outTemp`, `weather/inTemp` | °F (inTemp comes from m5-env3, merged in by MQTTSubscribe) |
+| `weather/outHumidity` | % |
+| `weather/windSpeed`, `weather/windGust` | mph |
+| `weather/windDir` | degrees (empty until the wind first has a direction) |
+| `weather/barometer` | inHg (LOOP packets carry none here, so this comes from the latest archive record) |
+| `weather/barometerTrend` | inHg change over 3 h (from archive records) |
+| `weather/rainRate` | in/hr |
+| `weather/dayRain` | in since local midnight = archive SUM(rain) today + LOOP rain since the last record |
+| `weather/dateTime` | epoch seconds of the newest LOOP packet |
+| `weather/loop` | everything above as one JSON object |
+| `weather/status` | `online` / `offline` (MQTT last will) |
+
+To check it from the VM, run
+`docker exec mosquitto-weewxrtlsdr mosquitto_sub -v -t 'weather/#'`. From a
+laptop, use MQTT Explorer connected to 192.168.100.174:1883 with no username.
+
+**To back it out:** in `data/weewx.conf`, set `[Tab5MQTT] enable = false` or
+remove `user.tab5mqtt.Tab5MQTT` from `report_services`, then run
+`docker restart weewx-rtldavis`. The pre-change config is saved as
+`data/weewx.conf.20261205204927`. Old retained topics stay on the broker until
+cleared, e.g. `mosquitto_pub -r -n -t weather/outTemp`.
+
 ## Recreating this from scratch
 
 ### 1. Host prerequisites (outside Docker — not covered by this repo)

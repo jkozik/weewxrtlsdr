@@ -684,7 +684,7 @@ version = 5.1.0
         xtype_services = weewx.wxxtypes.StdWXXTypes, weewx.wxxtypes.StdPressureCooker, weewx.wxxtypes.StdRainRater, weewx.wxxtypes.StdDelta, user.wsxtypes.StdWSXTypes, user.divumwx.AirDensityService, user.divumwx.vpdService, user.divumwx.LastNonZeroService
         archive_services = weewx.engine.StdArchive, user.ws.WsArchive, user.divumwx.SunshineDuration, user.divumwx.DivumwxExtrasService
         restful_services = weewx.restx.StdStationRegistry, weewx.restx.StdWunderground, weewx.restx.StdPWSweather, weewx.restx.StdCWOP, weewx.restx.StdWOW, weewx.restx.StdAWEKAS
-        report_services = weewx.engine.StdPrint, weewx.engine.StdReport, user.rtcr.RealtimeClientraw
+        report_services = weewx.engine.StdPrint, weewx.engine.StdReport, user.rtcr.RealtimeClientraw, user.tab5mqtt.Tab5MQTT
 
 [Logging]
     [[root]]
@@ -740,6 +740,17 @@ version = 5.1.0
     [[forecastText]]
         accumulator = firstlast
         extractor = last
+[Tab5MQTT]
+    # Publishes current conditions to MQTT for the M5Stack Tab5 dashboard
+    # (github.com/jkozik/esphome). Publish-only. See bin/user/tab5mqtt.py.
+    # Back out: set enable = false (or remove user.tab5mqtt.Tab5MQTT from
+    # report_services) and restart weewx-rtldavis.
+    enable = true
+    host = 192.168.100.174
+    port = 1883
+    topic_prefix = weather
+    publish_interval = 10
+
 [MQTTSubscribeDriver]
     # This section is for the MQTTSubscribe driver.
     
