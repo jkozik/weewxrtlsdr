@@ -28,8 +28,11 @@ services:
     # written every 2 s from live readings, so a stalled rtldavis/RTL-SDR
     # shows up within minutes. Watched by Zabbix
     # weewxrtlsdr.container.health[weewx-rtldavis]. Mirrors weewxscwvue.
+    # loop.json must also be > 200 bytes: at startup weewx writes a ~36-byte
+    # placeholder, which made the check pass before any reading arrived
+    # (seen 2026-12-09 on weewxrtlsdr). Normal size is ~2.5-3.5 KB.
     healthcheck:
-      test: ["CMD-SHELL", "find /data/public_html -maxdepth 1 -name index.html -mmin -15 | grep -q . && find /data/divumwx/jsondata -name loop.json -mmin -5 | grep -q . || exit 1"]
+      test: ["CMD-SHELL", "find /data/public_html -maxdepth 1 -name index.html -mmin -15 | grep -q . && find /data/divumwx/jsondata -name loop.json -mmin -5 -size +200c | grep -q . || exit 1"]
       interval: 5m
       timeout: 10s
       retries: 3
