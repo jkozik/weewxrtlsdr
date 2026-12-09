@@ -20,7 +20,8 @@ sudo cp scripts/weewxrtlsdr_*.py /etc/zabbix/scripts/
 sudo cp weewxrtlsdr.conf /etc/zabbix/zabbix_agentd.d/
 sudo systemctl restart zabbix-agent
 for k in 'weewxrtlsdr.archive[age]' 'weewxrtlsdr.archive[outtemp]' \
-         weewxrtlsdr.divumwx.health 'weewxrtlsdr.webcam.age[net]'; do
+         weewxrtlsdr.divumwx.health 'weewxrtlsdr.webcam.age[net]' \
+         'weewxrtlsdr.container.health[weewx-rtldavis]'; do
   sudo zabbix_agentd -t "$k"; done
 ```
 
@@ -38,6 +39,12 @@ Back out: `sudo rm /etc/zabbix/zabbix_agentd.d/weewxrtlsdr.conf
 | `weewxrtlsdr.archive[outtemp]` | 1 outdoor temp present, 0 = ISS not heard | 5m | max over 30m = 0 |
 | `weewxrtlsdr.divumwx.health` | 0 ok, 1 wrong content, 2 stale, 3 unreachable | 5m, timeout 10s | two in a row > 0 |
 | `weewxrtlsdr.webcam.age[net]` | minutes since fixed2.jpg Last-Modified, 999 no data | 5m, timeout 10s | see below |
+| `weewxrtlsdr.container.health[<name>]` | 1 healthy, 0 not (unhealthy, starting, stopped, missing) | 5m | max over 15m = 0 |
+
+Container names: `weewx-rtldavis`, `nginx-rtldavis`, `nginx-divumwx`,
+`mosquitto-weewxrtlsdr`. Their healthchecks are in `docker-compose.yml`
+(weewx: Seasons index.html < 15 min and DivumWX loop.json < 5 min old;
+nginx: answers on localhost; mosquitto: process running).
 
 The website checks take 1.5-3 s through Cloudflare, close to the agent's
 default 3 s Timeout, so their items set a 10 s timeout on the Zabbix server.
@@ -50,6 +57,5 @@ Not mirrored from Sanibel:
 - reception %: rtldavis does not store `rxCheckPercent` in the archive.
 - website health of a public Seasons page: Naperville has none;
   napervilleweather.com is watched by the "NapervilleWeather.com" host.
-- container health: comes later (needs Docker healthchecks in compose).
 - backup age: `weewxrtlsdr.backup.age` is currently in
   `/etc/zabbix/zabbix_agentd.d/backup_age.conf` (source ~/hostconfigbck).

@@ -23,6 +23,17 @@ services:
     environment:
       - TZ=America/Chicago
       - LD_LIBRARY_PATH=/opt/rtldavis/lib
+    # Healthy = weewx is producing output. Seasons index.html is rewritten
+    # every 5-min archive interval (allow 15 = x2 + 5); DivumWX loop.json is
+    # written every 2 s from live readings, so a stalled rtldavis/RTL-SDR
+    # shows up within minutes. Watched by Zabbix
+    # weewxrtlsdr.container.health[weewx-rtldavis]. Mirrors weewxscwvue.
+    healthcheck:
+      test: ["CMD-SHELL", "find /data/public_html -maxdepth 1 -name index.html -mmin -15 | grep -q . && find /data/divumwx/jsondata -name loop.json -mmin -5 | grep -q . || exit 1"]
+      interval: 5m
+      timeout: 10s
+      retries: 3
+      start_period: 15m
     logging:
       driver: json-file
       options:
@@ -38,6 +49,14 @@ services:
     volumes:
       - ./mosquitto/config:/mosquitto/config
       - ./mosquitto/data:/mosquitto/data
+    # Process check only (a client connect every interval would clutter the
+    # log). Whether data flows is watched by the Zabbix archive checks.
+    healthcheck:
+      test: ["CMD-SHELL", "pidof mosquitto >/dev/null || exit 1"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     logging:
       driver: json-file
       options:
@@ -52,6 +71,12 @@ services:
       - "8080:80"
     volumes:
       - ./data/public_html:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       weewx:
         condition: service_started
@@ -75,6 +100,12 @@ services:
       - /mnt/nwcom/webcam:/usr/share/nginx/html/webcam:ro
       # Only webcam/fixed2.jpg is served (see the file).
       - ./nginx-divumwx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       weewx:
         condition: service_started
