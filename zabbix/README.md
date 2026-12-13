@@ -75,7 +75,14 @@ using weewx51 data). The patched driver ignores the jump and logs
 `weewxrtlsdr.audit` checks the previous local day: 5-min rain > 0.5in, day
 rain > 5in, rainRate > 10in/hr, out-of-range or jumping temperature,
 humidity, barometer, gust > 80mph, fewer than 270 records, and temperature or
-humidity stuck all day. Thresholds are at the top of the script; they catch
+humidity stuck all day.
+
+Internal-consistency checks (added 2026-12-13) flag readings in the same
+record that contradict each other, one summary line per kind: rain at
+humidity < 40% (with a healthy sensor, 2019-2024 rain never fell below 48%),
+dew point above air temperature, gust below average wind speed. Rain at low
+humidity catches both fake rain (Dec 3 2026: 1.28in at 24%) and a failing
+humidity sensor (the old one read 0-30% in rain through 2025-2026). Thresholds are at the top of the script; they catch
 garbage, not unusual weather. Tested on the pre-cleanup backup: it flags every
 glitch day and the failing humidity sensor (readings of 0-1%) in early December.
 

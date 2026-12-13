@@ -30,6 +30,11 @@ BARO_RANGE = (28.5, 31.2) # inHg
 BARO_STEP_MAX = 0.10      # inHg between consecutive records
 GUST_MAX = 80.0           # mph
 MIN_RECORDS = 270         # of 288 (5-min archive); fewer = reception gaps
+# Internal consistency (readings that contradict each other):
+RAIN_MIN_HUMIDITY = 40    # % ; healthy-sensor history 2019-2024 (weewx51):
+                          # rain never fell below 48%, 99% of rain at >= 50%
+DEW_OVER_TEMP = 0.5       # degF ; dew point cannot exceed air temperature
+GUST_UNDER_SPEED = 0.5    # mph ; gust cannot be less than average speed
 
 problems = []
 
@@ -47,7 +52,7 @@ def main():
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
     rows = con.execute(
         "select dateTime, rain, rainRate, outTemp, outHumidity, barometer,"
-        " windGust from archive where dateTime > ? and dateTime <= ?"
+        " windGust, dewpoint, windSpeed from archive where dateTime > ? and dateTime <= ?"
         " order by dateTime", (start, end)).fetchall()
     con.close()
 
@@ -58,7 +63,7 @@ def main():
 
     rain_total = 0.0
     prev = None
-    for ts, rain, rate, temp, hum, baro, gust in rows:
+    for ts, rain, rate, temp, hum, baro, gust, _, _ in rows:
         if rain is not None:
             rain_total += rain
             if rain > RAIN_STEP_MAX:
@@ -83,6 +88,8 @@ def main():
                 problems.append(f"barometer jumped {pbaro:.2f}->{baro:.2f} at {hhmm(ts)}")
         prev = (ts, rain, rate, temp, hum, baro, gust)
 
+    consistency(rows)
+
     if rain_total > RAIN_DAY_MAX:
         problems.append(f"day rain {rain_total:.2f}in")
 
@@ -94,6 +101,28 @@ def main():
             problems.append(f"{name} stuck at {vals[0]:.0f} all day")
         elif len(rows) - len(vals) > len(rows) // 2:
             problems.append(f"{name} missing in {len(rows) - len(vals)} records")
+
+
+def consistency(rows):
+    """Readings in the same record that cannot all be true. One summary line
+    per kind (count + first time), so a bad sensor doesn't flood the alert.
+    Rain at low humidity catches fake rain (Dec 3 2026: 1.28in at 24%) and a
+    failing humidity sensor (it read 0-30% in rain through 2025-2026)."""
+    found = {}
+
+    def note(kind, ts):
+        n, first = found.get(kind, (0, ts))
+        found[kind] = (n + 1, first)
+
+    for ts, rain, _, temp, hum, _, gust, dew, speed in rows:
+        if rain and hum is not None and hum < RAIN_MIN_HUMIDITY:
+            note(f"rain at humidity < {RAIN_MIN_HUMIDITY}%", ts)
+        if None not in (dew, temp) and dew > temp + DEW_OVER_TEMP:
+            note("dewpoint above outTemp", ts)
+        if None not in (gust, speed) and gust < speed - GUST_UNDER_SPEED:
+            note("windGust below windSpeed", ts)
+    for kind, (n, first) in found.items():
+        problems.append(f"{kind} in {n} record{'s' if n > 1 else ''} (first {hhmm(first)})")
 
 
 try:
