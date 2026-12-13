@@ -80,4 +80,4 @@ garbage, not unusual weather. Tested on the pre-cleanup backup: it flags every
 glitch day and the failing humidity sensor (readings of 0-1%) in early December.
 
 Zabbix server (2026-12-13, host weewx174.kozik.net): items 68474 (audit) and
-68475 (rainglitch), triggers 25068 / 25069, both Information, manual close.
+68475 (rainglitch), triggers 25068 / 25069, both Information, manual close. Value map "Rain glitches per hour" (0 = None) on 68475; the text audit item has none (Zabbix does not map text items).
