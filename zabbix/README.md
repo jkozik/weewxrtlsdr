@@ -11,6 +11,7 @@ change the files here first, commit, then copy them.
 | `scripts/weewxrtlsdr_archive.py` | newest archive record: age in minutes, outdoor data present |
 | `scripts/weewxrtlsdr_divumwx_health.py` | napervilleweather.net DivumWX dashboard through Cloudflare |
 | `scripts/weewxrtlsdr_webcam_age.py` | age of the webcam image on napervilleweather.net |
+| `scripts/weewxrtlsdr_audit.py` | once-a-day sanity audit of yesterday's archive data |
 
 ## Install
 
@@ -21,7 +22,8 @@ sudo cp weewxrtlsdr.conf /etc/zabbix/zabbix_agentd.d/
 sudo systemctl restart zabbix-agent
 for k in 'weewxrtlsdr.archive[age]' 'weewxrtlsdr.archive[outtemp]' \
          weewxrtlsdr.divumwx.health 'weewxrtlsdr.webcam.age[net]' \
-         'weewxrtlsdr.container.health[weewx-rtldavis]'; do
+         'weewxrtlsdr.container.health[weewx-rtldavis]' \
+         weewxrtlsdr.audit weewxrtlsdr.rainglitch; do
   sudo zabbix_agentd -t "$k"; done
 ```
 
@@ -40,6 +42,8 @@ Back out: `sudo rm /etc/zabbix/zabbix_agentd.d/weewxrtlsdr.conf
 | `weewxrtlsdr.divumwx.health` | 0 ok, 1 wrong content, 2 stale, 3 unreachable | 5m, timeout 10s | two in a row > 0 |
 | `weewxrtlsdr.webcam.age[net]` | minutes since fixed2.jpg Last-Modified, 999 no data | 5m, timeout 10s | see below |
 | `weewxrtlsdr.container.health[<name>]` | 1 healthy, 0 not (unhealthy, starting, stopped, missing) | 5m | max over 15m = 0 |
+| `weewxrtlsdr.audit` | `OK`, or a short list of what looked wrong in yesterday's data (local day) | 1d at 00:30, text, timeout 10s | value <> "OK" (Information) |
+| `weewxrtlsdr.rainglitch` | rtldavis "rain counter jump ignored/resync" log lines in the last hour | 1h | > 0 (Information) |
 
 Container names: `weewx-rtldavis`, `nginx-rtldavis`, `nginx-divumwx`,
 `mosquitto-weewxrtlsdr`. Their healthchecks are in `docker-compose.yml`
@@ -59,3 +63,18 @@ Not mirrored from Sanibel:
   napervilleweather.com is watched by the "NapervilleWeather.com" host.
 - backup age: `weewxrtlsdr.backup.age` is currently in
   `/etc/zabbix/zabbix_agentd.d/backup_age.conf` (source ~/hostconfigbck).
+
+## Data audit and rain glitch (added 2026-12-13)
+
+rtldavis sometimes receives a CRC-valid rain packet whose counter is exactly
+64 lower. The original driver treated that as a counter wraparound and added
+1.28in of fake rain (Oct 16, Nov 5, Nov 30 x9, Dec 3, Dec 13 2026; cleaned up
+using weewx51 data). The patched driver ignores the jump and logs
+`rain counter jump ignored`; `weewxrtlsdr.rainglitch` counts those lines.
+
+`weewxrtlsdr.audit` checks the previous local day: 5-min rain > 0.5in, day
+rain > 5in, rainRate > 10in/hr, out-of-range or jumping temperature,
+humidity, barometer, gust > 80mph, fewer than 270 records, and temperature or
+humidity stuck all day. Thresholds are at the top of the script; they catch
+garbage, not unusual weather. Tested on the pre-cleanup backup: it flags every
+glitch day and the failing humidity sensor (readings of 0-1%) in early December.

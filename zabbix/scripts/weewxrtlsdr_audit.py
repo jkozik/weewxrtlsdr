@@ -1,0 +1,113 @@
+"""Once-a-day sanity audit of yesterday's weewxrtlsdr archive, for Zabbix.
+
+Prints "OK", or a short "; "-separated list of what looks wrong, e.g.
+  "rain 1.28in in one 5-min record at 03:55; outHumidity stuck at 88 all day"
+The Zabbix trigger fires (Information) when the value is not "OK".
+
+Reads the database read-only, so it never blocks weewx. "Yesterday" is the
+local (America/Chicago) calendar day, the same day the NOAA report uses.
+
+Added 2026-12-13 after fake 1.28in rain spikes (rtldavis rain counter
+glitch) reached the NOAA reports unnoticed. Thresholds are deliberately
+loose: they catch sensor/driver garbage, not unusual weather.
+"""
+import datetime
+import sqlite3
+import sys
+import time
+from zoneinfo import ZoneInfo
+
+DB = "/home/jkozik/projects/weewxrtlsdr/data/archive/weewx.sdb"
+TZ = ZoneInfo("America/Chicago")
+
+RAIN_STEP_MAX = 0.50      # in per 5-min record (extreme storms ~0.4)
+RAIN_DAY_MAX = 5.0        # in per day
+RAINRATE_MAX = 10.0       # in/hr
+TEMP_RANGE = (-35, 110)   # degF
+TEMP_STEP_MAX = 10.0      # degF between consecutive 5-min records
+HUM_STEP_MAX = 30.0       # % between consecutive records
+BARO_RANGE = (28.5, 31.2) # inHg
+BARO_STEP_MAX = 0.10      # inHg between consecutive records
+GUST_MAX = 80.0           # mph
+MIN_RECORDS = 270         # of 288 (5-min archive); fewer = reception gaps
+
+problems = []
+
+
+def hhmm(ts):
+    return datetime.datetime.fromtimestamp(ts, TZ).strftime("%H:%M")
+
+
+def main():
+    today = datetime.datetime.now(TZ).replace(hour=0, minute=0, second=0,
+                                              microsecond=0)
+    yday = today - datetime.timedelta(days=1)
+    start, end = int(yday.timestamp()), int(today.timestamp())
+
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+    rows = con.execute(
+        "select dateTime, rain, rainRate, outTemp, outHumidity, barometer,"
+        " windGust from archive where dateTime > ? and dateTime <= ?"
+        " order by dateTime", (start, end)).fetchall()
+    con.close()
+
+    if len(rows) < MIN_RECORDS:
+        problems.append(f"only {len(rows)} of 288 records")
+    if not rows:
+        return
+
+    rain_total = 0.0
+    prev = None
+    for ts, rain, rate, temp, hum, baro, gust in rows:
+        if rain is not None:
+            rain_total += rain
+            if rain > RAIN_STEP_MAX:
+                problems.append(f"rain {rain:.2f}in in one record at {hhmm(ts)}")
+        if rate is not None and rate > RAINRATE_MAX:
+            problems.append(f"rainRate {rate:.1f}in/hr at {hhmm(ts)}")
+        if temp is not None and not TEMP_RANGE[0] <= temp <= TEMP_RANGE[1]:
+            problems.append(f"outTemp {temp:.1f}F at {hhmm(ts)}")
+        if hum is not None and not 1 <= hum <= 100:
+            problems.append(f"outHumidity {hum:.0f}% at {hhmm(ts)}")
+        if baro is not None and not BARO_RANGE[0] <= baro <= BARO_RANGE[1]:
+            problems.append(f"barometer {baro:.2f}inHg at {hhmm(ts)}")
+        if gust is not None and gust > GUST_MAX:
+            problems.append(f"windGust {gust:.0f}mph at {hhmm(ts)}")
+        if prev:
+            _, _, _, ptemp, phum, pbaro, _ = prev
+            if None not in (temp, ptemp) and abs(temp - ptemp) > TEMP_STEP_MAX:
+                problems.append(f"outTemp jumped {ptemp:.1f}->{temp:.1f}F at {hhmm(ts)}")
+            if None not in (hum, phum) and abs(hum - phum) > HUM_STEP_MAX:
+                problems.append(f"outHumidity jumped {phum:.0f}->{hum:.0f}% at {hhmm(ts)}")
+            if None not in (baro, pbaro) and abs(baro - pbaro) > BARO_STEP_MAX:
+                problems.append(f"barometer jumped {pbaro:.2f}->{baro:.2f} at {hhmm(ts)}")
+        prev = (ts, rain, rate, temp, hum, baro, gust)
+
+    if rain_total > RAIN_DAY_MAX:
+        problems.append(f"day rain {rain_total:.2f}in")
+
+    # A sensor that reports the identical value all day has usually failed
+    # (e.g. the old humidity sensor). Needs most of the day's data present.
+    for i, name in ((3, "outTemp"), (4, "outHumidity")):
+        vals = [r[i] for r in rows if r[i] is not None]
+        if len(vals) >= MIN_RECORDS and max(vals) - min(vals) < 0.5:
+            problems.append(f"{name} stuck at {vals[0]:.0f} all day")
+        elif len(rows) - len(vals) > len(rows) // 2:
+            problems.append(f"{name} missing in {len(rows) - len(vals)} records")
+
+
+try:
+    main()
+except Exception as e:  # never leave Zabbix with no value
+    problems = [f"audit error: {e}"]
+
+if not problems:
+    print("OK")
+else:
+    # keep the text short; Zabbix shows it in the alert
+    extra = len(problems) - 5
+    text = "; ".join(problems[:5])
+    if extra > 0:
+        text += f"; +{extra} more"
+    print(text)
+sys.exit(0)
