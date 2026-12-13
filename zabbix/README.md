@@ -88,3 +88,9 @@ glitch day and the failing humidity sensor (readings of 0-1%) in early December.
 
 Zabbix server (2026-12-13, host weewx174.kozik.net): items 68474 (audit) and
 68475 (rainglitch), triggers 25068 / 25069, both Information, manual close. Value map "Rain glitches per hour" (0 = None) on 68475; the text audit item has none (Zabbix does not map text items).
+
+Dead anemometer (added 2026-12-13): flags a day whose highest gust is 0, or
+whose wind values are mostly missing (how the dead spells look in the
+imported Cumulus history). The station is sheltered, so "mostly calm" is
+normal; tuned on 2019-2026 history, where every 0-gust day fell inside a
+dead spell (2025-11-02 to 2026-02-11 was the longest in weewx51).

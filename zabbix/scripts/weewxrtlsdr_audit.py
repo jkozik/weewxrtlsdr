@@ -35,6 +35,11 @@ RAIN_MIN_HUMIDITY = 40    # % ; healthy-sensor history 2019-2024 (weewx51):
                           # rain never fell below 48%, 99% of rain at >= 50%
 DEW_OVER_TEMP = 0.5       # degF ; dew point cannot exceed air temperature
 GUST_UNDER_SPEED = 0.5    # mph ; gust cannot be less than average speed
+# Dead anemometer: the day's highest gust is 0. The station is sheltered (a
+# quarter of days are >90% calm), but in 2019-2026 history even the calmest
+# working day peaked at >= 1 mph; every 0-gust day was inside a dead spell
+# (longest: 102 days, 2025-11-02 to 2026-02-11).
+DEAD_WIND_GUST = 1.0      # mph ; day max gust below this = dead
 
 problems = []
 
@@ -89,6 +94,15 @@ def main():
         prev = (ts, rain, rate, temp, hum, baro, gust)
 
     consistency(rows)
+
+    # A dead anemometer shows either as gust 0 all day or (imported Cumulus
+    # history) as no wind values at all.
+    gusts = [r[6] for r in rows if r[6] is not None]
+    if len(rows) >= MIN_RECORDS // 2:
+        if len(gusts) < len(rows) // 2:
+            problems.append(f"windGust missing in {len(rows) - len(gusts)} records (anemometer dead?)")
+        elif max(gusts) < DEAD_WIND_GUST:
+            problems.append("windGust 0 all day (anemometer dead?)")
 
     if rain_total > RAIN_DAY_MAX:
         problems.append(f"day rain {rain_total:.2f}in")
