@@ -42,7 +42,7 @@ Back out: `sudo rm /etc/zabbix/zabbix_agentd.d/weewxrtlsdr.conf
 | `weewxrtlsdr.divumwx.health` | 0 ok, 1 wrong content, 2 stale, 3 unreachable | 5m, timeout 10s | two in a row > 0 |
 | `weewxrtlsdr.webcam.age[net]` | minutes since fixed2.jpg Last-Modified, 999 no data | 5m, timeout 10s | see below |
 | `weewxrtlsdr.container.health[<name>]` | 1 healthy, 0 not (unhealthy, starting, stopped, missing) | 5m | max over 15m = 0 |
-| `weewxrtlsdr.audit` | `OK`, or a short list of what looked wrong in yesterday's data (local day) | 1d at 00:30, text, timeout 10s | value <> "OK" (Information) |
+| `weewxrtlsdr.audit` | `OK`, or a short list of what looked wrong in yesterday's data (local day) | daily at 07:30 server time (`0;h7m30`, after Chicago midnight whether the server runs UTC or Central), text, timeout 10s | value <> "OK" (Information) |
 | `weewxrtlsdr.rainglitch` | rtldavis "rain counter jump ignored/resync" log lines in the last hour | 1h | > 0 (Information) |
 
 Container names: `weewx-rtldavis`, `nginx-rtldavis`, `nginx-divumwx`,
@@ -78,3 +78,6 @@ humidity, barometer, gust > 80mph, fewer than 270 records, and temperature or
 humidity stuck all day. Thresholds are at the top of the script; they catch
 garbage, not unusual weather. Tested on the pre-cleanup backup: it flags every
 glitch day and the failing humidity sensor (readings of 0-1%) in early December.
+
+Zabbix server (2026-12-13, host weewx174.kozik.net): items 68474 (audit) and
+68475 (rainglitch), triggers 25068 / 25069, both Information, manual close.
