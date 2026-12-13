@@ -771,6 +771,8 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
         loginf('sensor map is: %s' % self.sensor_map)
         self._init_stats()
         self.last_rain_count = None
+        self.MAX_RAIN_TIPS = 20  # LOCAL CHANGE: 0.20 in per packet step
+        self.rejected_rain_count = None  # LOCAL CHANGE
         self._log_humidity_raw = tobool(stn_dict.get('log_humidity_raw', False))
         self._save_pct_good_per_transmitter = tobool(stn_dict.get('save_pct_good_per_transmitter', False))
         self._sensor_map = stn_dict.get('sensor_map', {})
@@ -862,7 +864,30 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
                 loginf("rain counter wraparound detected rain_count=%s" %
                        rain_count)
                 rain_count += 128
-            self.last_rain_count = data['rain_count']
+            # LOCAL CHANGE (2026-12-13): reject implausible jumps.  A single
+            # corrupted packet with bit 6 flipped made the counter look like it
+            # dropped by 64, which the wraparound logic turned into +64 tips,
+            # and the next good packet added another +64 (1.28" of fake rain,
+            # twice on 2026-12-13).  Rain packets arrive every ~30 s, so more
+            # than MAX_RAIN_TIPS in one step is a bad packet: ignore it and keep
+            # the previous counter value.
+            # If the same "jumped" value arrives twice in a row it is real
+            # (e.g. after a long reception outage): resync to it without
+            # adding rain, so the driver can never get stuck.
+            if rain_count > self.MAX_RAIN_TIPS:
+                if data['rain_count'] == self.rejected_rain_count:
+                    loginf("rain counter resync: count=%s last=%s (no rain added)" %
+                           (data['rain_count'], self.last_rain_count))
+                    self.last_rain_count = data['rain_count']
+                    self.rejected_rain_count = None
+                else:
+                    loginf("rain counter jump ignored: count=%s last=%s delta=%s" %
+                           (data['rain_count'], self.last_rain_count, rain_count))
+                    self.rejected_rain_count = data['rain_count']
+                rain_count = 0
+            else:
+                self.last_rain_count = data['rain_count']
+                self.rejected_rain_count = None
             packet['rain'] = float(rain_count) * self.rain_per_tip
             if DEBUG_RAIN:
                 logdbg("rain=%s rain_count=%s last_rain_count=%s" %
